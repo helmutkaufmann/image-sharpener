@@ -8,7 +8,7 @@ usage: sharpener classic <input> [-o out] [--sigma 1.5] [--psf gauss|disc] [--it
        sharpener --license
 common: --resize 50% | --resize 3000 (resize first: percent, or pixels on the long side)
         --format tiff|png|jpg|heic|webp (output type; default: same as input, or from -o)
-        --quality 1-100 (jpg/heic/webp, default 90; webp 100 = lossless)   --tiff-compression none|deflate (default deflate)
+        --quality 1-100 (jpg/heic/webp, default 80; webp 100 = lossless)   --tiff-compression none|deflate (default deflate)
         note: 16-bit only for tiff/png
 """
 
@@ -79,7 +79,7 @@ do {
         result = keep ? ai : blend(original: img, result: ai, strength: strength)
         if keep { info.dpiX = nil; info.dpiY = nil }
     }
-    let q = Int(opts["--quality"] ?? "") ?? 90
+    let q = Int(opts["--quality"] ?? "") ?? 80
     guard (1...100).contains(q) else { fail("--quality must be 1-100") }
     let comp: TIFFCompression = opts["--tiff-compression"] == "none" ? .none : .deflate
     try writeImage(outURL, result, bits: bits, info: info, quality: q, tiff: comp)

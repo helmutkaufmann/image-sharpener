@@ -17,7 +17,9 @@ needs no Python, and never uploads anything.
 * **Resize before sharpening:** by percent or pixels on the long side.
 * **Output your way:** TIFF, PNG, JPEG, HEIF (HEIC) or WebP; 8 or 16 bit
   (TIFF/PNG); quality 1-100 for JPEG/HEIF/WebP (WebP 100 = lossless);
-  lossless TIFF compression; "Save automatically"; save next to the originals
+  lossless TIFF compression. The quality slider appears only for formats that
+  have one; defaults per file type (80) are set in Settings and used for
+  "Same as original"; "Save automatically"; save next to the originals
   or into one folder. Existing files are never overwritten.
 * **Careful with your pictures:** 16-bit TIFF/PNG in and out, ICC profile, DPI and
   orientation kept, black-and-white images stay exactly grey.
@@ -59,7 +61,7 @@ cd .. && swift/build/Build/Products/Release/sharpener ai photo.tif     # run fro
 `sharpener classic|ai <input> [-o out]` with `--sigma`, `--psf`, `--iterations`, `--tv`
 (classic); `--strength`, `--keep-scale`, `--tile` (384), `--precision float16|bfloat16|float32`,
 `--weights`, `--keep-rgb` (AI); and for both `--resize 50%|3000`,
-`--format tiff|png|jpg|heic|webp`, `--bits 8|16`, `--quality 1-100` (default 90),
+`--format tiff|png|jpg|heic|webp`, `--bits 8|16`, `--quality 1-100` (default 80),
 `--tiff-compression none|deflate`, `--license`.
 
 ## Python reference tools

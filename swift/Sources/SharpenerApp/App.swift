@@ -119,11 +119,8 @@ struct Item: Identifiable {
     @Published var resizeLong = 3000
     @Published var outFormat = "same"            // same | tif | png | jpeg
     @Published var outBits = 0                   // 0 = same as input
-    @Published var quality: Int = UserDefaults.standard.object(forKey: "quality") as? Int ?? 90 {
-        didSet { UserDefaults.standard.set(quality, forKey: "quality") } }
-    @Published var tiffCompress: Bool = UserDefaults.standard.object(forKey: "tiffCompress") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(tiffCompress, forKey: "tiffCompress") } }
-    var tiffMode: TIFFCompression { tiffCompress ? .deflate : .none }
+    var qualitySet: QualitySet { QualitySet() }
+    var tiffMode: TIFFCompression { QualitySet().tiff }
     @Published var autoSave: Bool = UserDefaults.standard.object(forKey: "autoSave") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoSave, forKey: "autoSave") } }
     var resizeSpec: ResizeSpec {
@@ -196,7 +193,7 @@ struct Item: Identifiable {
         let id = item.id, srcURL = item.url, info = self.info
         busy = true; progress = 0; status = "Working…"; setState(id, .working)
         let (mode, sigma, strength, keep, prec, tile) = params()
-        let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, q = quality, tc = tiffMode
+        let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, qs = qualitySet, tc = tiffMode
         let save = autoSave, outDir = outputDir
         let suffix = mode == .ai ? "_ai" : "_sharp"
         let engine = self.engine
@@ -207,7 +204,7 @@ struct Item: Identifiable {
                 var saved = "sharpened"
                 if save {
                     let dest = Model.uniqueURL(srcURL, suffix: suffix, dir: outDir, ext: ext == "same" ? nil : ext)
-                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: q, tiff: tc)
+                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: qs.q(dest.pathExtension), tiff: tc)
                     saved = dest.lastPathComponent
                 }
                 let pv = Model.nsImage(out), msg = saved
@@ -230,7 +227,7 @@ struct Item: Identifiable {
         guard !todo.isEmpty else { return }
         busy = true; progress = 0; engine.cancelled = false
         let (mode, sigma, strength, keep, prec, tile) = params()
-        let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, q = quality, tc = tiffMode
+        let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, qs = qualitySet, tc = tiffMode
         let suffix = mode == .ai ? "_ai" : "_sharp"
         let engine = self.engine
         Task.detached {
@@ -244,7 +241,7 @@ struct Item: Identifiable {
                         Task { @MainActor in self.progress = (Double(n) + p) / Double(todo.count) }
                     }
                     let dest = Model.uniqueURL(item.url, suffix: suffix, dir: outDir, ext: ext == "same" ? nil : ext)
-                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: q, tiff: tc)
+                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: qs.q(dest.pathExtension), tiff: tc)
                     await MainActor.run { self.setState(item.id, .done(dest.lastPathComponent)) }
                 } catch { await MainActor.run { self.setState(item.id, .failed("\(error)")) } }
             }
@@ -260,7 +257,7 @@ struct Item: Identifiable {
                                                  ext: outFormat == "same" ? nil : outFormat).lastPathComponent
         p.directoryURL = outputDir ?? src.deletingLastPathComponent()
         guard p.runModal() == .OK, let url = p.url else { return }
-        do { try writeImage(url, r, bits: outBits == 0 ? info.bits : outBits, info: info, quality: quality, tiff: tiffMode); status = "Saved \(url.lastPathComponent)" }
+        do { try writeImage(url, r, bits: outBits == 0 ? info.bits : outBits, info: info, quality: qualitySet.q(url.pathExtension), tiff: tiffMode); status = "Saved \(url.lastPathComponent)" }
         catch { status = "\(error)" }
     }
 
@@ -302,6 +299,7 @@ struct Item: Identifiable {
 struct ContentView: View {
     @StateObject var m = Model()
     @State var showOriginal = false
+    @AppStorage("tiffCompress") var tiffCompress = true
 
     var body: some View {
         HSplitView {
@@ -437,16 +435,17 @@ struct ContentView: View {
                     Picker("Bit depth", selection: $m.outBits) {
                         Text("Same as original").tag(0); Text("8-bit").tag(8); Text("16-bit").tag(16)
                     }
-                    if m.outFormat != "tif" && m.outFormat != "png" {
-                        LabeledContent("Quality") {
-                            HStack { Slider(value: Binding(get: { Double(m.quality) }, set: { m.quality = Int($0) }), in: 1...100, step: 1)
-                                Text("\(m.quality)").monospacedDigit().frame(width: 28, alignment: .trailing) }
-                        }
-                        .help("JPEG, HEIF and WebP only. Lower = smaller file. WebP at 100 is lossless.")
-                    }
-                    if m.outFormat == "tif" || m.outFormat == "same" {
-                        Toggle("Compress TIFF (lossless)", isOn: $m.tiffCompress)
-                            .help("Deflate compression for TIFF files; the pixels are identical either way")
+                    switch m.outFormat {
+                    case "jpeg": QualityRow(key: "q_jpeg")
+                    case "heic": QualityRow(key: "q_heic")
+                    case "webp": QualityRow(key: "q_webp")
+                    case "tif":
+                        Toggle("Compress TIFF (lossless)", isOn: $tiffCompress)
+                            .help("Deflate compression; the pixels are identical either way")
+                    case "same":
+                        Text("Quality and TIFF compression follow the defaults for each file type in Settings (⌘,).")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    default: EmptyView()   // PNG is always lossless, nothing to set
                     }
                     Toggle("Save automatically", isOn: $m.autoSave)
                         .help("Also save a single image right after sharpening it (batches always save)")
@@ -484,9 +483,34 @@ struct ContentView: View {
     }
 }
 
+/// Per-file-type output defaults, read from UserDefaults when a file is written.
+struct QualitySet: Sendable {
+    var jpeg = UserDefaults.standard.object(forKey: "q_jpeg") as? Int ?? 80
+    var heic = UserDefaults.standard.object(forKey: "q_heic") as? Int ?? 80
+    var webp = UserDefaults.standard.object(forKey: "q_webp") as? Int ?? 80
+    var tiff: TIFFCompression { (UserDefaults.standard.object(forKey: "tiffCompress") as? Bool ?? true) ? .deflate : .none }
+    func q(_ ext: String) -> Int {
+        switch ext.lowercased() { case "jpg", "jpeg": return jpeg; case "heic", "heif": return heic; case "webp": return webp; default: return 80 }
+    }
+}
+
+struct QualityRow: View {
+    let key: String
+    var label = "Quality"
+    @AppStorage var value: Int
+    init(key: String, label: String = "Quality") { self.key = key; self.label = label; _value = AppStorage(wrappedValue: 80, key) }
+    var body: some View {
+        LabeledContent(label) {
+            HStack { Slider(value: Binding(get: { Double(value) }, set: { value = Int($0) }), in: 1...100, step: 1)
+                Text("\(value)").monospacedDigit().frame(width: 28, alignment: .trailing) }
+        }.help("Lower = smaller file, less detail")
+    }
+}
+
 struct SettingsView: View {
     @AppStorage("precision") var precision = Precision.float32.rawValue
     @AppStorage("tile") var tile = 384
+    @AppStorage("tiffCompress") var tiffCompress = true
     var body: some View {
         Form {
             Picker("AI precision", selection: $precision) {
@@ -497,9 +521,17 @@ struct SettingsView: View {
             Picker("Tile size", selection: $tile) {
                 ForEach([128, 256, 384, 512, 1024, 2048], id: \.self) { Text("\($0) px").tag($0) }
             }
+            Section("Default quality per file type") {
+                QualityRow(key: "q_jpeg", label: "JPEG")
+                QualityRow(key: "q_heic", label: "HEIF (HEIC)")
+                QualityRow(key: "q_webp", label: "WebP (100 = lossless)")
+                Toggle("Compress TIFF (lossless)", isOn: $tiffCompress)
+                Text("Used when the format is \"Same as original\", and as the starting value when you pick a format. PNG is always lossless.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Text("Larger tiles avoid tile seams (no quality loss) but need much more memory; 1024+ wants 32 GB or more.")
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
-        }.padding().frame(width: 380)
+        }.padding().frame(width: 420)
     }
 }
 
