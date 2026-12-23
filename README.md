@@ -58,11 +58,29 @@ xcodebuild -scheme sharpener -configuration Release -destination 'platform=macOS
 cd .. && swift/build/Build/Products/Release/sharpener ai photo.tif     # run from the project folder
 ```
 
-`sharpener classic|ai <input> [-o out]` with `--sigma`, `--psf`, `--iterations`, `--tv`
-(classic); `--strength`, `--keep-scale`, `--tile` (384), `--precision float16|bfloat16|float32`,
-`--weights`, `--keep-rgb` (AI); and for both `--resize 50%|3000`,
-`--format tiff|png|jpg|heic|webp`, `--bits 8|16`, `--quality 1-100` (default 80),
-`--tiff-compression none|deflate`, `--license`.
+`sharpener classic|ai <input> [-o out]`. Output defaults to `<name>_sharp.<ext>` (classic)
+or `<name>_ai.<ext>` (AI) next to the input. Options:
+
+| Option | Mode | Meaning | Default |
+|---|---|---|---|
+| `--sigma N` | classic | Radius of the blur to undo, in pixels. Raise it for blurrier photos; too high gives halos. | 1.5 |
+| `--psf gauss\|disc` | classic | Shape of that blur: `gauss` = soft lens blur, `disc` = out-of-focus disc (bokeh). | gauss |
+| `--iterations N` | classic | Deconvolution passes. More = sharper but slower and noisier. | 30 |
+| `--tv N` | classic | Noise suppression (total-variation weight). Higher = smoother, less ringing, less detail. | 0.002 |
+| `--strength N` | AI | How much of the AI result to mix into the original, 0-3. 1 = the AI result, below 1 = gentler, above 1 = exaggerated. | 1 |
+| `--keep-scale` | AI | Keep the AI network's native 4x enlargement instead of scaling back to the input size. | off |
+| `--tile N` | AI | Tile size in pixels. Larger = fewer seams but much more memory. | 384 |
+| `--precision float16\|bfloat16\|float32` | AI | Number format: float16 is about 24 % faster, float32 is the most exact. | float32 |
+| `--weights FILE` | AI | Model weights (`.safetensors`) if not in `models/`. | models/RealESRGAN_x4plus.safetensors |
+| `--keep-rgb` | AI | Process R, G, B separately; otherwise black-and-white images stay exactly grey. | off |
+| `--resize 50%\|3000` | both | Resize first: by percent, or to this many pixels on the long side. | off |
+| `--format tiff\|png\|jpg\|heic\|webp` | both | Output format. | same as input |
+| `--bits 8\|16` | both | Bit depth (16 only for TIFF/PNG). | same as input |
+| `--quality 1-100` | both | JPEG/HEIF/WebP quality; WebP 100 = lossless. | 80 |
+| `--tiff-compression none\|deflate` | both | Lossless TIFF compression. | deflate |
+| `--version`, `--license` | | Print the version / the licence. | |
+
+The app offers these too, except `--psf`, `--iterations`, `--tv`, `--keep-scale` and `--weights`.
 
 ## Python reference tools
 
