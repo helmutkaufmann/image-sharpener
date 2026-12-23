@@ -80,7 +80,7 @@ or `<name>_ai.<ext>` (AI) next to the input. Options:
 | `--tiff-compression none\|deflate` | both | Lossless TIFF compression. | deflate |
 | `--version`, `--license` | | Print the version / the licence. | |
 
-The app offers these too, except `--psf`, `--iterations`, `--tv`, `--keep-scale` and `--weights`.
+The app offers these too (blur shape, passes and noise suppression under "Advanced" for Classic; "Keep 4× enlargement" for AI), except `--weights`: the app bundles its model.
 
 ## Python reference tools
 

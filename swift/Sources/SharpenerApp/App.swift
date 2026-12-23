@@ -46,10 +46,10 @@ final class Engine: @unchecked Sendable {
     }
 
     func process(_ input: FloatImage, resize: ResizeSpec = .none, mode: Mode, sigma: Double, strength: Float, keepRGB: Bool,
-                 precision: Precision, tile: Int, progress: @escaping (Double) -> Void) throws -> FloatImage {
+                 precision: Precision, tile: Int, adv: Advanced = Advanced(), progress: @escaping (Double) -> Void) throws -> FloatImage {
         let img = try resized(input, resize)
         if mode == .classic {
-            return sharpenClassic(img, sigma: sigma, psf: .gauss, iterations: 30, tv: 0.002)
+            return sharpenClassic(img, sigma: sigma, psf: adv.psf, iterations: adv.iterations, tv: Float(adv.tv))
         }
         if model == nil || loadedPrecision != precision {
             model = try loadModel(weights: Engine.weightsURL(), precision: precision)
@@ -57,11 +57,27 @@ final class Engine: @unchecked Sendable {
         }
         let grey = !keepRGB && isGrey(img)
         let src = grey ? makeGrey(img) : img
-        var st = AISettings(); st.precision = precision; st.tile = tile
+        var st = AISettings(); st.precision = precision; st.tile = tile; st.keepScale = adv.keepScale
         var r = enhanceAI(src, model: model!, settings: st, progress: progress)
         if grey { r = makeGrey(r) }
+        if adv.keepScale { return r }          // 4x result: nothing to blend with
         return blend(original: src, result: r, strength: strength)
     }
+}
+
+/// Fine-tuning options (the command-line --psf, --iterations, --tv, --keep-scale).
+struct Advanced: Sendable {
+    var psf: PSFKind = .gauss
+    var iterations = 30
+    var tv = 0.002
+    var keepScale = false
+}
+
+/// A 4x result is no longer the original size, so the resolution (DPI) is dropped.
+func outInfo(_ info: ImageInfo, _ mode: Mode, _ adv: Advanced) -> ImageInfo {
+    var i = info
+    if mode == .ai && adv.keepScale { i.dpiX = nil; i.dpiY = nil }
+    return i
 }
 
 struct Item: Identifiable {
@@ -84,6 +100,7 @@ struct Item: Identifiable {
     @Published var originalPreview: NSImage?
     @Published var mode: Mode = .ai
     @Published var sigma = 1.5
+    @Published var advanced = Advanced()
     @Published var strength = 1.0
     @Published var keepRGB = false
     @Published var busy = false
@@ -193,7 +210,7 @@ struct Item: Identifiable {
         if autoSave && outMode == "folder" && outFolder.isEmpty { status = "Choose an output folder first."; chooseFolder(); return }
         let id = item.id, srcURL = item.url, info = self.info
         busy = true; progress = 0; status = "Working…"; setState(id, .working)
-        let (mode, sigma, strength, keep, prec, tile) = params()
+        let (mode, sigma, strength, keep, prec, tile) = params(); let adv = advanced
         let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, qs = qualitySet, tc = tiffMode
         let save = autoSave, outDir = outputDir
         let suffix = mode == .ai ? "_ai" : "_sharp"
@@ -201,11 +218,11 @@ struct Item: Identifiable {
         Task.detached {
             do {
                 let out = try engine.process(img, resize: resize, mode: mode, sigma: sigma, strength: strength, keepRGB: keep,
-                                             precision: prec, tile: tile) { p in Task { @MainActor in self.progress = p } }
+                                             precision: prec, tile: tile, adv: adv) { p in Task { @MainActor in self.progress = p } }
                 var saved = "sharpened"
                 if save {
                     let dest = Model.uniqueURL(srcURL, suffix: suffix, dir: outDir, ext: ext == "same" ? nil : ext)
-                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: qs.q(dest.pathExtension), tiff: tc)
+                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: outInfo(info, mode, adv), quality: qs.q(dest.pathExtension), tiff: tc)
                     saved = dest.lastPathComponent
                 }
                 let pv = Model.nsImage(out), msg = saved
@@ -227,7 +244,7 @@ struct Item: Identifiable {
         let outDir = outputDir
         guard !todo.isEmpty else { return }
         busy = true; progress = 0; engine.cancelled = false
-        let (mode, sigma, strength, keep, prec, tile) = params()
+        let (mode, sigma, strength, keep, prec, tile) = params(); let adv = advanced
         let resize = resizeSpec, ext = outFormat, bitsOpt = outBits, qs = qualitySet, tc = tiffMode
         let suffix = mode == .ai ? "_ai" : "_sharp"
         let engine = self.engine
@@ -238,11 +255,11 @@ struct Item: Identifiable {
                 do {
                     let (img, info) = try readImage(item.url)
                     let out = try engine.process(img, resize: resize, mode: mode, sigma: sigma, strength: strength, keepRGB: keep,
-                                                 precision: prec, tile: tile) { p in
+                                                 precision: prec, tile: tile, adv: adv) { p in
                         Task { @MainActor in self.progress = (Double(n) + p) / Double(todo.count) }
                     }
                     let dest = Model.uniqueURL(item.url, suffix: suffix, dir: outDir, ext: ext == "same" ? nil : ext)
-                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: info, quality: qs.q(dest.pathExtension), tiff: tc)
+                    try writeImage(dest, out, bits: bitsOpt == 0 ? info.bits : bitsOpt, info: outInfo(info, mode, adv), quality: qs.q(dest.pathExtension), tiff: tc)
                     await MainActor.run { self.setState(item.id, .done(dest.lastPathComponent)) }
                 } catch { await MainActor.run { self.setState(item.id, .failed("\(error)")) } }
             }
@@ -258,7 +275,7 @@ struct Item: Identifiable {
                                                  ext: outFormat == "same" ? nil : outFormat).lastPathComponent
         p.directoryURL = outputDir ?? src.deletingLastPathComponent()
         guard p.runModal() == .OK, let url = p.url else { return }
-        do { try writeImage(url, r, bits: outBits == 0 ? info.bits : outBits, info: info, quality: qualitySet.q(url.pathExtension), tiff: tiffMode); status = "Saved \(url.lastPathComponent)" }
+        do { try writeImage(url, r, bits: outBits == 0 ? info.bits : outBits, info: outInfo(info, mode, advanced), quality: qualitySet.q(url.pathExtension), tiff: tiffMode); status = "Saved \(url.lastPathComponent)" }
         catch { status = "\(error)" }
     }
 
@@ -300,6 +317,7 @@ struct Item: Identifiable {
 struct ContentView: View {
     @StateObject var m = Model()
     @State var compare = true
+    @State var showAdvanced = false
     @AppStorage("tiffCompress") var tiffCompress = true
 
     var body: some View {
@@ -411,11 +429,25 @@ struct ContentView: View {
                     if m.mode == .classic {
                         LabeledContent("Blur radius") { Text(String(format: "%.1f px", m.sigma)).monospacedDigit() }
                         Slider(value: $m.sigma, in: 0.5...4)
+                        DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                            Picker("Blur shape", selection: $m.advanced.psf) {
+                                Text("Gaussian (lens)").tag(PSFKind.gauss); Text("Disc (out of focus)").tag(PSFKind.disc)
+                            }
+                            LabeledContent("Passes") { Stepper(value: $m.advanced.iterations, in: 5...100, step: 5) {
+                                Text("\(m.advanced.iterations)").monospacedDigit() } }
+                                .help("Deconvolution iterations: more = sharper, slower, noisier")
+                            LabeledContent("Noise suppression") { Text(String(format: "%.4f", m.advanced.tv)).monospacedDigit() }
+                            Slider(value: $m.advanced.tv, in: 0...0.02)
+                                .help("Total-variation weight: higher = smoother, less ringing, less detail")
+                            Button("Reset") { m.advanced = Advanced() }.controlSize(.small)
+                        }
                     } else {
                         LabeledContent("Strength") { Text(String(format: "%.1f", m.strength)).monospacedDigit() }
                         Slider(value: $m.strength, in: 0...3)
                         Toggle("Process colour channels separately", isOn: $m.keepRGB)
                             .help("Black-and-white images are otherwise kept exactly grey")
+                        Toggle("Keep 4× enlargement", isOn: $m.advanced.keepScale)
+                            .help("Output is four times larger than the input (strength is ignored, DPI is dropped)")
                     }
                 }
                 Section("Resize before sharpening") {
