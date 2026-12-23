@@ -9,3 +9,14 @@ models/
 *.tif
 *.tiff
 _MG_*
+
+# never commit example/test images (only the README screenshot and the app icon)
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.heif
+*.webp
+*.tif
+*.tiff
+!docs/screenshot.png
