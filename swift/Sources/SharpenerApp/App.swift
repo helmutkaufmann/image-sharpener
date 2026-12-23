@@ -81,6 +81,7 @@ struct Item: Identifiable {
     @Published var info = ImageInfo()
     @Published var result: FloatImage?
     @Published var preview: NSImage?
+    @Published var originalPreview: NSImage?
     @Published var mode: Mode = .ai
     @Published var sigma = 1.5
     @Published var strength = 1.0
@@ -161,7 +162,7 @@ struct Item: Identifiable {
     func removeAll() { guard !busy else { return }; items = []; ticked = []; current = nil }
 
     private func loadSelected() {
-        original = nil; result = nil; preview = nil
+        original = nil; result = nil; preview = nil; originalPreview = nil
         guard let item = primary else { status = "No image selected."; return }
         let url = item.url, id = item.id
         Task.detached {
@@ -170,7 +171,7 @@ struct Item: Identifiable {
                 let pv = Model.nsImage(img)
                 await MainActor.run {
                     guard self.primary?.id == id else { return }
-                    self.original = img; self.info = info; self.preview = pv
+                    self.original = img; self.info = info; self.preview = pv; self.originalPreview = pv
                     self.status = "\(url.lastPathComponent): \(img.width)×\(img.height), \(info.bits)-bit"
                 }
             } catch { await MainActor.run { self.status = "\(error)" } }
@@ -298,7 +299,7 @@ struct Item: Identifiable {
 
 struct ContentView: View {
     @StateObject var m = Model()
-    @State var showOriginal = false
+    @State var compare = true
     @AppStorage("tiffCompress") var tiffCompress = true
 
     var body: some View {
@@ -321,8 +322,8 @@ struct ContentView: View {
                     .disabled((m.ticked.isEmpty && m.current == nil) || m.busy)
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Toggle(isOn: $showOriginal) { Label("Original", systemImage: "eye") }
-                    .help("Show the original instead of the result").disabled(m.result == nil)
+                Toggle(isOn: $compare) { Label("Compare", systemImage: "square.split.2x1") }
+                    .help("Before / after slider: drag across the image").disabled(m.result == nil)
                 Button { m.save() } label: { Label("Save", systemImage: "square.and.arrow.down") }
                     .help("Save the current result").disabled(m.result == nil)
                 if m.busy { Button { m.cancel() } label: { Label("Stop", systemImage: "stop.fill") } }
@@ -383,7 +384,9 @@ struct ContentView: View {
     var preview: some View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor)
-            if let img = (showOriginal ? m.original.flatMap(Model.nsImage) : m.preview) {
+            if let after = m.preview, m.result != nil, compare, let before = m.originalPreview {
+                CompareView(before: before, after: after).padding(12)
+            } else if let img = m.preview {
                 Image(nsImage: img).resizable().scaledToFit().padding(12)
             } else {
                 Text("No image selected").foregroundStyle(.secondary)
@@ -491,6 +494,42 @@ struct QualitySet: Sendable {
     var tiff: TIFFCompression { (UserDefaults.standard.object(forKey: "tiffCompress") as? Bool ?? true) ? .deflate : .none }
     func q(_ ext: String) -> Int {
         switch ext.lowercased() { case "jpg", "jpeg": return jpeg; case "heic", "heif": return heic; case "webp": return webp; default: return 80 }
+    }
+}
+
+/// Before / after comparison: the original on the left of a draggable divider, the result on the right.
+struct CompareView: View {
+    let before: NSImage
+    let after: NSImage
+    @State private var split = 0.5
+
+    var body: some View {
+        Image(nsImage: after).resizable().aspectRatio(contentMode: .fit)   // sets the frame to the picture
+            .overlay {
+                GeometryReader { g in
+                    let w = g.size.width, x = w * split
+                    ZStack(alignment: .topLeading) {
+                        Image(nsImage: before).resizable().frame(width: w, height: g.size.height)
+                            .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                        Rectangle().fill(.white).frame(width: 2, height: g.size.height)
+                            .shadow(color: .black.opacity(0.5), radius: 2).offset(x: x - 1)
+                        Image(systemName: "arrow.left.and.right.circle.fill")
+                            .font(.system(size: 30)).foregroundStyle(.white, .black.opacity(0.55))
+                            .shadow(radius: 2).offset(x: x - 15, y: g.size.height / 2 - 15)
+                        label("Before").offset(x: 8, y: 8).opacity(x > 70 ? 1 : 0)
+                        label("After").offset(x: w - 62, y: 8).opacity(w - x > 70 ? 1 : 0)
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                        split = min(1, max(0, v.location.x / max(w, 1))) })
+                }
+            }
+            .clipped()
+    }
+
+    private func label(_ t: String) -> some View {
+        Text(t).font(.caption.bold()).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.5), in: Capsule())
     }
 }
 
