@@ -590,6 +590,7 @@ struct AboutView: View {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 72, height: 72)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Sharpener").font(.title.bold())
+                Text("Version \(appVersion)").font(.callout).foregroundStyle(.secondary)
                 Text("Sharpen slightly out-of-focus photos (Swift + MLX)").foregroundStyle(.secondary)
                 ScrollView { Text(Self.text).font(.callout).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(8) }

@@ -15,6 +15,7 @@ common: --resize 50% | --resize 3000 (resize first: percent, or pixels on the lo
 func fail(_ m: String) -> Never { FileHandle.standardError.write(Data((m + "\n").utf8)); exit(1) }
 
 var args = Array(CommandLine.arguments.dropFirst())
+if args.contains("--version") { print("sharpener \(appVersion)"); exit(0) }
 if args.contains("--license") { print(licenseText); exit(0) }
 guard let mode = args.first, mode == "classic" || mode == "ai" else { fail(usage) }
 args.removeFirst()

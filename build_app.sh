@@ -6,6 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
+./bump_version.sh >/dev/null            # sync Version.swift from VERSION
+VERSION=$(tr -d " \n" < VERSION)
 WEIGHTS="$ROOT/models/RealESRGAN_x4plus.safetensors"
 PTH="$ROOT/models/RealESRGAN_x4plus.pth"
 PY="$ROOT/.venv/bin/python"
@@ -40,8 +42,8 @@ cat > "$APP/Contents/Info.plist" <<PL
  <key>CFBundleIconFile</key><string>Sharpener</string>
  <key>CFBundleExecutable</key><string>Sharpener</string>
  <key>CFBundlePackageType</key><string>APPL</string>
- <key>CFBundleShortVersionString</key><string>1.0</string>
- <key>CFBundleVersion</key><string>1</string>
+ <key>CFBundleShortVersionString</key><string>$VERSION</string>
+ <key>CFBundleVersion</key><string>$VERSION</string>
  <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>NSHighResolutionCapable</key><true/>
  <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026, Helmut Kaufmann</string>

@@ -76,6 +76,12 @@ results (classic: 0.002 % mean difference; AI: 0.2 %).
 .venv/bin/python refocus_ai.py photo.tif               # -> photo_ai.tif (downloads the model on first use)
 ```
 
+## Versioning
+
+The version lives in `VERSION` (currently 00.90.00) and is shown in the app's About window
+and by `sharpener --version`. Use `./push.sh` instead of `git push`: from the second push on
+it increases the last digits (00.90.00 → 00.90.01 → …), commits, tags `v<version>` and pushes.
+
 ## Licence
 
 Copyright (c) 2026, Helmut Kaufmann <software@mercator.li>, released under the
