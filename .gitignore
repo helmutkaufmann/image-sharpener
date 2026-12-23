@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+.venv/
+swift/build/
+swift/.build/
+Sharpener.app
+# model weights (downloaded/converted locally) and personal test images
+models/
+*.tif
+*.tiff
+_MG_*

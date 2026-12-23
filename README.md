@@ -1,0 +1,83 @@
+# Image Sharpener
+
+A native macOS app that sharpens slightly out-of-focus photos on Apple Silicon.
+It runs entirely on your Mac's GPU (Apple's [MLX](https://github.com/ml-explore/mlx-swift)),
+needs no Python, and never uploads anything.
+
+![Image Sharpener](docs/screenshot.png)
+
+*(The screenshot uses synthetic demo images.)*
+
+## Features
+
+* **Two methods:** AI sharpening with the Real-ESRGAN x4plus network, or classic
+  Richardson-Lucy deblurring with total-variation regularisation (set the blur radius).
+* **Many images at once:** drag in or add files, see thumbnails, tick the ones
+  you want, sharpen one, the ticked ones, or all.
+* **Resize before sharpening:** by percent or pixels on the long side.
+* **Output your way:** TIFF, PNG, JPEG, HEIF (HEIC) or WebP; 8 or 16 bit
+  (TIFF/PNG); quality 1-100 for JPEG/HEIF/WebP (WebP 100 = lossless);
+  lossless TIFF compression; "Save automatically"; save next to the originals
+  or into one folder. Existing files are never overwritten.
+* **Careful with your pictures:** 16-bit TIFF/PNG in and out, ICC profile, DPI and
+  orientation kept, black-and-white images stay exactly grey.
+* **Tunable:** Settings (⌘,) for precision (float32 default, float16 about 24 %
+  faster) and tile size 128-2048 (larger tiles: fewer seams, much more memory).
+
+## Build and install
+
+You need a Mac with Apple Silicon, Xcode, and its Metal Toolchain
+(`xcodebuild -downloadComponent MetalToolchain`).
+
+```bash
+git clone https://github.com/helmutkaufmann/image-sharpener.git
+cd image-sharpener
+python3 -m venv .venv && .venv/bin/pip install torch numpy pillow   # only to convert the model, once
+mkdir -p models && curl -L -o models/RealESRGAN_x4plus.pth \
+  https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+./build_app.sh --install     # builds Sharpener.app and copies it to /Applications
+```
+
+`build_app.sh` converts the model weights to MLX format, bundles them, and
+ad-hoc signs the app (set `SIGN_ID` to use your own identity). The first build
+downloads the Swift packages (mlx-swift, libwebp). Without `--install` the app
+is left in the project folder. After rebuilding, quit and reopen the app.
+
+You can also start the app with files: `Sharpener.app/Contents/MacOS/Sharpener a.tif b.jpg`.
+
+## Command line (optional)
+
+The same engine is available as a command-line tool.
+
+```bash
+cd swift
+xcodebuild -scheme sharpener -configuration Release -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath build -skipMacroValidation build
+cd .. && swift/build/Build/Products/Release/sharpener ai photo.tif     # run from the project folder
+```
+
+`sharpener classic|ai <input> [-o out]` with `--sigma`, `--psf`, `--iterations`, `--tv`
+(classic); `--strength`, `--keep-scale`, `--tile` (384), `--precision float16|bfloat16|float32`,
+`--weights`, `--keep-rgb` (AI); and for both `--resize 50%|3000`,
+`--format tiff|png|jpg|heic|webp`, `--bits 8|16`, `--quality 1-100` (default 90),
+`--tiff-compression none|deflate`, `--license`.
+
+## Python reference tools
+
+`refocus.py` (classic) and `refocus_ai.py` (Real-ESRGAN on PyTorch/MPS) are the
+original Python versions, kept for reference; the Swift version reproduces their
+results (classic: 0.002 % mean difference; AI: 0.2 %).
+
+```bash
+.venv/bin/pip install numpy scipy pillow tifffile imagecodecs opencv-python-headless torch
+.venv/bin/python refocus.py photo.tif --sweep          # contact sheet of blur radii
+.venv/bin/python refocus_ai.py photo.tif               # -> photo_ai.tif (downloads the model on first use)
+```
+
+## Licence
+
+Copyright (c) 2026, Helmut Kaufmann <software@mercator.li>, released under the
+**BSD 3-Clause licence** (see [LICENSE](LICENSE)). The AI model weights come from
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (also BSD-3-Clause) and are not
+part of this repository. Dependencies keep their own licences; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
